@@ -22,6 +22,18 @@ pub struct ProcInfo {
     pub computeInstanceId: u32,
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct PciInfo {
+    pub busIdLegacy: [i8; 16],
+    pub domain: u32,
+    pub bus: u32,
+    pub device: u32,
+    pub pciDeviceId: u32,
+    pub pciSubSystemId: u32,
+    pub busId: [i8; 32],
+}
+
 type H = *mut std::ffi::c_void;
 
 struct Nvml {
@@ -35,6 +47,7 @@ struct Nvml {
     comp_procs: unsafe extern "C" fn(H, *mut u32, *mut ProcInfo) -> i32,
     gfx_procs: unsafe extern "C" fn(H, *mut u32, *mut ProcInfo) -> i32,
     throttle: unsafe extern "C" fn(H, *mut u64) -> i32,
+    pci: unsafe extern "C" fn(H, *mut PciInfo) -> i32,
 }
 
 #[cfg(windows)]
@@ -99,6 +112,7 @@ unsafe fn load() -> Option<Nvml> {
         comp_procs: s!("nvmlDeviceGetComputeRunningProcesses_v2"),
         gfx_procs: s!("nvmlDeviceGetGraphicsRunningProcesses_v2"),
         throttle: s!("nvmlDeviceGetCurrentClocksThrottleReasons"),
+        pci: s!("nvmlDeviceGetPciInfo"),
     })
 }
 
@@ -195,4 +209,33 @@ pub fn vram_report() {
         }
         (n.shutdown)();
     }
+}
+
+
+/// Device ids of the GPUs NVML can see, as 4-hex-digit strings, plus their names.
+/// Empty when NVML is missing: the caller reports that rather than guessing.
+pub fn devices() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    unsafe {
+        let n = match load() { Some(n) => n, None => return out };
+        if (n.init)() != 0 { return out; }
+        let mut cnt = 0u32;
+        if (n.count)(&mut cnt) != 0 { (n.shutdown)(); return out; }
+        for i in 0..cnt {
+            let mut h: H = std::ptr::null_mut();
+            if (n.handle)(i, &mut h) != 0 { continue; }
+            let mut nb = cbuf(96);
+            let _ = (n.name)(h, nb.as_mut_ptr(), 96);
+            let name = CStr::from_ptr(nb.as_ptr()).to_string_lossy().to_string();
+            let mut p = PciInfo::default();
+            if (n.pci)(h, &mut p) == 0 {
+                let dev = ((p.pciDeviceId >> 16) & 0xffff) as u16;
+                out.push((format!("{:04X}", dev), name));
+            } else {
+                out.push((String::new(), name));
+            }
+        }
+        (n.shutdown)();
+    }
+    out
 }

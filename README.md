@@ -15,13 +15,14 @@ nvscope is **not a driver**. It does not replace, patch or install anything. It 
   - Windows: downloads `<ver>-desktop-win10-win11-64bit-international-dch-whql.exe`, unpacks the 7-Zip archive, reads the `Display.Driver/*.inf` device lists (`PCI\VEN_10DE&DEV_xxxx`).
 - **Answers per card**: which releases list it, the first and last release that does, the release where support ended, and any gaps in between.
 - **Compares two releases**: what was added, what was removed.
-- **Reads the installed driver on the machine** (Linux `/proc/driver/nvidia/version`, or NVML) and tells you where it sits in the index.
+- **`nvscope watch`** - reads the installed driver and the GPU on this machine, compares them with the newest indexed release, and warns when updating would drop support for that card. It works offline from the local index, and when it cannot read the driver or the GPU it lists exactly what is missing instead of guessing.
+- **`nvscope atlas`** - the full map: every device against every indexed release, as a table, CSV, or a standalone HTML page. The published page is the atlas.
 - **Optional NVML view** (`nvscope vram`): per-process VRAM use and current throttle reasons. If NVML or a GPU is not present, the command says so and shows nothing — it never invents numbers.
 - Ships a **local web UI** (`nvscope ui`) and can export a **static site** (`nvscope export --html docs/index.html`).
 
 ![nvscope web page](assets/nvscope-site.png)
 
-*The published page: card lookup, the branch timeline, and the releases that dropped cards.*
+*The published page (the atlas): card lookup with per-OS support strips, the branch timeline, and the full device-by-release matrix.*
 
 ## Indexed releases
 
@@ -61,6 +62,10 @@ nvscope card 10DE:2482                # by PCI device id
 nvscope dropped linux                 # cards that lost support, grouped by release
 nvscope compare 580.65.06 590.48.01   # what changed between two releases
 nvscope next                          # what the newest indexed release dropped
+nvscope watch                         # installed vs newest: will an update drop this GPU?
+nvscope atlas --q 1080                # device x release map
+nvscope atlas --html atlas.html       # same map as a standalone page
+nvscope atlas --csv > atlas.csv       # ... or as a matrix for a spreadsheet
 nvscope local                         # installed driver on this machine
 nvscope vram                          # per-process VRAM + throttle reasons (NVML)
 nvscope ui --port 8777                # local web UI

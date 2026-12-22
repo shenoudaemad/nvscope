@@ -164,7 +164,9 @@ impl Db {
             for i in c.linux.iter_mut() { *i = remap[*i]; }
             for i in c.windows.iter_mut() { *i = remap[*i]; }
             c.linux.sort_unstable();
+            c.linux.dedup();
             c.windows.sort_unstable();
+            c.windows.dedup();
         }
     }
 
@@ -549,6 +551,170 @@ fn main() {
             }
             serve(&db, port);
         }
+        "watch" => {
+            let db = load_db(&dbp);
+            let mut card_q: Option<String> = None;
+            let mut driver: Option<String> = None;
+            let mut os_flag: Option<String> = None;
+            let mut target: Option<String> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--card" | "--gpu" => { card_q = Some(rest[i + 1].clone()); i += 2; }
+                    "--driver" => { driver = Some(rest[i + 1].clone()); i += 2; }
+                    "--os" => { os_flag = Some(rest[i + 1].clone()); i += 2; }
+                    "--target" => { target = Some(rest[i + 1].clone()); i += 2; }
+                    _ => { i += 1; }
+                }
+            }
+            // 1. installed driver
+            let local = local_driver();
+            let installed: Option<(String, String)> = match (&driver, &local) {
+                (Some(v), _) => Some((v.clone(), os_flag.clone().unwrap_or_else(|| "linux".into()))),
+                (None, Some((v, o))) => Some((v.clone(), os_flag.clone().unwrap_or_else(|| o.to_string()))),
+                (None, None) => None,
+            };
+            let os = installed.as_ref().map(|(_, o)| o.clone()).unwrap_or_else(|| "linux".into());
+            // 2. which card
+            let mut cards: Vec<(String, String)> = Vec::new();
+            if let Some(q) = &card_q {
+                for (d, c) in find_cards(&db, q) {
+                    let n = if c.name.is_empty() { c.wname.clone() } else { c.name.clone() };
+                    cards.push((d.clone(), n));
+                }
+            } else {
+                for (d, n) in nvml::devices() {
+                    if !d.is_empty() { cards.push((d, n)); }
+                }
+            }
+            // 3. newest indexed release (offline: the index is local data)
+            let all = db.os_releases(&os);
+            let target_idx = match &target {
+                Some(v) => db.releases.iter().position(|r| r.os == os && r.version == *v),
+                None => all.last().copied(),
+            };
+            let mut unknown: Vec<String> = Vec::new();
+            if installed.is_none() {
+                unknown.push("installed driver version (no /proc/driver/nvidia/version and no NVML on this machine; pass --driver <version>)".into());
+            }
+            if cards.is_empty() {
+                unknown.push("which GPU is installed (NVML found no device; pass --card 10DE:xxxx or --gpu <name>)".into());
+            }
+            if target_idx.is_none() {
+                unknown.push(format!("the newest indexed {} release (index has none)", os));
+            }
+            if !unknown.is_empty() {
+                println!("watch cannot answer yet. Missing:");
+                for u in &unknown { println!("  - {}", u); }
+                println!("\nIt will not guess. Nothing above is assumed.");
+                return;
+            }
+            let (iver, _) = installed.clone().unwrap();
+            let ti = target_idx.unwrap();
+            let tver = db.releases[ti].version.clone();
+            println!("watch: installed {} ({}) -> newest indexed {} ({})", iver, os, tver, db.releases[ti].date);
+            if iver == tver {
+                println!("You are on the newest indexed release; nothing to warn about.");
+            }
+            for (dev, name) in &cards {
+                let c = match db.cards.get(dev) { Some(c) => c, None => { println!("\n{} [10DE:{}]: not in the index", name, dev); continue; } };
+                let sup = db.support(c, &os);
+                let in_installed = db.releases.iter().position(|r| r.os == os && r.version == iver).map(|i| sup.contains(&i));
+                let in_target = sup.contains(&ti);
+                println!("\n{}  [10DE:{}]", name, dev);
+                match in_installed {
+                    Some(true) => println!("  supported by your installed {}", iver),
+                    Some(false) => println!("  NOT listed by your installed {}", iver),
+                    None => println!("  installed {} is not one of the indexed releases; branch {} has {} indexed release(s)", iver, iver.split('.').next().unwrap_or("?"), db.os_releases(&os).iter().filter(|i| db.releases[**i].branch == *iver.split('.').next().unwrap_or("?")).count()),
+                }
+                if in_target {
+                    println!("  supported by the newest indexed {}: safe on that axis", tver);
+                } else {
+                    let last = sup.last().map(|i| db.releases[*i].version.clone()).unwrap_or_else(|| "never".into());
+                    println!("  WARNING: {} does not list this card. Last indexed release that does: {}", tver, last);
+                    println!("  Updating to {} would drop driver support for this GPU.", tver);
+                }
+            }
+        }
+        "atlas" => {
+            let db = load_db(&dbp);
+            let mut os = "linux".to_string();
+            let mut q: Option<String> = None;
+            let mut since: Option<String> = None;
+            let mut html: Option<String> = None;
+            let mut csv = false;
+            let mut limit: usize = 40;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--os" => { os = rest[i + 1].clone(); i += 2; }
+                    "--q" => { q = Some(rest[i + 1].clone()); i += 2; }
+                    "--since" => { since = Some(rest[i + 1].clone()); i += 2; }
+                    "--html" => { html = Some(rest[i + 1].clone()); i += 2; }
+                    "--csv" => { csv = true; i += 1; }
+                    "--all" => { limit = usize::MAX; i += 1; }
+                    "--limit" => { limit = rest[i + 1].parse().unwrap_or(40); i += 2; }
+                    _ => { i += 1; }
+                }
+            }
+            let all = db.os_releases(&os);
+            let start = match &since {
+                Some(v) => db.releases.iter().position(|r| r.os == os && r.version == *v).unwrap_or(0),
+                None => *all.first().unwrap_or(&0),
+            };
+            let cols: Vec<usize> = all.iter().cloned().filter(|i| *i >= start).collect();
+            let mut rows: Vec<(String, String, Vec<bool>)> = Vec::new();
+            for (dev, c) in &db.cards {
+                let name = if c.name.is_empty() { c.wname.clone() } else { c.name.clone() };
+                if let Some(qq) = &q {
+                    let ql = qq.to_lowercase();
+                    if !(name.to_lowercase().contains(&ql) || dev.to_lowercase().contains(&ql)) { continue; }
+                }
+                let sup = db.support(c, &os);
+                if sup.is_empty() { continue; }
+                rows.push((dev.clone(), name, cols.iter().map(|i| sup.contains(i)).collect()));
+            }
+            rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+            if let Some(path) = html {
+                let mut out = String::new();
+                out.push_str("<!doctype html><meta charset=utf-8><title>nvscope atlas</title>");
+                out.push_str("<style>body{background:#0b0f14;color:#dbe6f2;font:13px ui-monospace,monospace;padding:20px}table{border-collapse:collapse}td,th{padding:2px 5px;border-bottom:1px solid #1e2a38}th{color:#7d8fa6;text-align:left}.y{color:#3ddc97}.n{color:#26313d}</style>");
+                out.push_str(&format!("<h1 style=\"font-family:system-ui;font-size:20px\">nvscope atlas - {} releases, {} devices</h1><table><tr><th>device</th><th>name</th>", cols.len(), rows.len()));
+                for i in &cols { out.push_str(&format!("<th>{}</th>", db.releases[*i].version)); }
+                out.push_str("</tr>");
+                for (dev, name, bits) in &rows {
+                    out.push_str(&format!("<tr><td>10DE:{}</td><td>{}</td>", dev, name.replace('<', "&lt;")));
+                    for b in bits { out.push_str(if *b { "<td class=y>&#9679;</td>" } else { "<td class=n>&#183;</td>" }); }
+                    out.push_str("</tr>");
+                }
+                out.push_str("</table>");
+                fs::write(&path, out).expect("write atlas html");
+                eprintln!("wrote {} ({} devices x {} releases)", path, rows.len(), cols.len());
+                return;
+            }
+            if csv {
+                print!("device,name");
+                for i in &cols { print!(",{}", db.releases[*i].version); }
+                println!();
+                for (dev, name, bits) in &rows {
+                    print!("10DE:{},\"{}\"", dev, name.replace('"', "'"));
+                    for b in bits { print!(",{}", if *b { 1 } else { 0 }); }
+                    println!();
+                }
+                return;
+            }
+            println!("atlas: {} devices x {} {} releases", rows.len(), cols.len(), os);
+            println!("{:<12} {:<44} {}", "device", "name", "supported / first / last");
+            for (dev, name, _) in rows.iter().take(limit) {
+                let c = &db.cards[dev];
+                let sup = db.support(c, &os);
+                let in_cols = sup.iter().filter(|i| cols.contains(i)).count();
+                let first = sup.first().map(|i| db.releases[*i].version.clone()).unwrap_or_default();
+                let last = sup.last().map(|i| db.releases[*i].version.clone()).unwrap_or_default();
+                println!("{:<12} {:<44} {}/{}  {} .. {}", format!("10DE:{}", dev), if name.len() > 42 { &name[..42] } else { name }, in_cols, cols.len(), first, last);
+            }
+            if rows.len() > limit { println!("... {} more (use --all, --csv or --html)", rows.len() - limit); }
+        }
         _ => {
             println!("nvscope {} - NVIDIA driver support index (Windows + Linux)\n", env!("CARGO_PKG_VERSION"));
             println!("USAGE:");
@@ -557,6 +723,8 @@ fn main() {
             println!("  nvscope dropped [linux|windows]       devices that lost support, by release");
             println!("  nvscope compare <old> <new> [os]      devices added/removed between two releases");
             println!("  nvscope next                         what the newest indexed release dropped");
+            println!("  nvscope watch [--card ID] [--driver V]  installed vs newest: will an update drop this GPU?");
+            println!("  nvscope atlas [--os linux] [--q TEXT] [--csv|--html FILE]  full device x release map");
             println!("  nvscope local                        installed driver on this machine");
             println!("  nvscope vram                         per-process VRAM + throttle reasons (NVML)");
             println!("  nvscope ui [--port 8777]             local web UI");

@@ -66,6 +66,20 @@ details summary{cursor:pointer;color:var(--accent);font-size:13px}
 </div>
 
 <div class="panel">
+  <h2>Atlas - every device against every indexed release</h2>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    <input id="aq" type="search" placeholder="filter by name or device id" style="flex:1;min-width:240px">
+    <select id="aos" style="padding:10px;border-radius:8px;background:#0d131b;color:var(--fg);border:1px solid var(--line)">
+      <option value="linux">linux</option><option value="windows">windows</option>
+    </select>
+    <label class="muted" style="font-size:12px"><input type="checkbox" id="aonly"> only cards that lost support</label>
+  </div>
+  <div class="muted" id="acount" style="font-size:12px;margin-bottom:6px"></div>
+  <div style="overflow:auto"><table id="atlas"><thead></thead><tbody></tbody></table></div>
+  <div style="margin-top:10px"><button id="amore" style="padding:8px 14px;border-radius:8px;background:#16212e;color:var(--fg);border:1px solid var(--line);cursor:pointer">show more</button></div>
+</div>
+
+<div class="panel">
   <h2>Indexed releases</h2>
   <table><thead><tr><th>OS</th><th>Release</th><th>Branch</th><th>Package date</th><th class="num">Devices</th></tr></thead><tbody id="rel"></tbody></table>
 </div>
@@ -212,6 +226,48 @@ function drops(){
     : '<div class="muted">No card lost support between the indexed releases.</div>';
 }
 drops();
+
+
+// ---- atlas: every device x every release, filterable ----
+const A = {os:'linux', q:'', only:false, shown:120};
+function atlasRows(){
+  const all = byOS[A.os];
+  const ql = A.q.trim().toLowerCase();
+  const rows = [];
+  for(const c of cards){
+    const sup = (c[A.os]||[]);
+    if(!sup.length) continue;
+    const name = nameOf(c);
+    if(ql && !(name.toLowerCase().includes(ql) || c.dev.toLowerCase().includes(ql))) continue;
+    const set = new Set(sup);
+    const last = sup[sup.length-1];
+    const dropped = all.indexOf(last) < all.length-1;
+    if(A.only && !dropped) continue;
+    rows.push({c, name, set, dropped});
+  }
+  rows.sort((a,b)=> a.name.localeCompare(b.name) || a.c.dev.localeCompare(b.c.dev));
+  return {rows, all};
+}
+function atlas(){
+  const {rows, all} = atlasRows();
+  const head = document.querySelector('#atlas thead');
+  const body = document.querySelector('#atlas tbody');
+  head.innerHTML = '<tr><th>device</th><th>name</th>' + all.map(i=>`<th title="${rel[i].version}">${rel[i].branch}</th>`).join('') + '<th>first</th><th>last</th></tr>';
+  const slice = rows.slice(0, A.shown);
+  body.innerHTML = slice.map(({c,name,set,dropped})=>{
+    const sup = c[A.os];
+    return `<tr><td class="mono muted">${c.dev}</td><td>${name}</td>` +
+      all.map(i=>`<td style="text-align:center;color:${set.has(i)?'#3ddc97':'#26313d'}">&#9679;</td>`).join('') +
+      `<td class="mono muted">${rel[sup[0]].version}</td><td class="mono ${dropped?'gone-row':'muted'}">${rel[sup[sup.length-1]].version}</td></tr>`;
+  }).join('');
+  document.getElementById('acount').textContent = `${rows.length} devices listed for ${A.os} (${all.length} releases); showing ${slice.length}`;
+  document.getElementById('amore').style.display = rows.length > A.shown ? 'inline-block' : 'none';
+}
+document.getElementById('aq').addEventListener('input', e=>{A.q=e.target.value; A.shown=120; atlas();});
+document.getElementById('aos').addEventListener('change', e=>{A.os=e.target.value; A.shown=120; atlas();});
+document.getElementById('aonly').addEventListener('change', e=>{A.only=e.target.checked; A.shown=120; atlas();});
+document.getElementById('amore').addEventListener('click', ()=>{A.shown+=240; atlas();});
+atlas();
 
 document.getElementById('rel').innerHTML = rel.map(r=>`<tr><td>${r.os}</td><td class="mono">${r.version}</td><td>${r.branch}</td><td>${r.date||'-'}</td><td class="num">${r.chips}</td></tr>`).join('');
 </script></body></html>
