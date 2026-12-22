@@ -5,6 +5,10 @@ edition = "2021"
 description = "NVIDIA driver support index for Windows and Linux"
 license = "MIT"
 
+[[bin]]
+name = "nvscope"
+path = "main.rs"
+
 [dependencies]
 serde_json = "1"
 
