@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nvscope - NVIDIA driver support index</title>
+<style>
+:root{--bg:#0b0f14;--panel:#111823;--line:#1e2a38;--fg:#dbe6f2;--dim:#7d8fa6;--ok:#3ddc97;--no:#2a3441;--warn:#ffb454;--accent:#76b900}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--accent)}
+header{padding:28px 24px 18px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:26px;letter-spacing:-.02em}
+h1 span{color:var(--accent)}
+.sub{color:var(--dim);margin-top:6px;font-size:14px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+.stats{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px;font-size:13px;color:var(--dim)}
+.stats b{color:var(--fg);font-size:18px;display:block;font-variant-numeric:tabular-nums}
+main{padding:24px 0 64px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 12px}
+input[type=search]{width:100%;padding:12px 14px;border-radius:8px;border:1px solid var(--line);background:#0d131b;color:var(--fg);font-size:16px}
+input[type=search]:focus{outline:2px solid var(--accent);outline-offset:1px}
+.hits{margin-top:8px;max-height:260px;overflow:auto}
+.hit{padding:8px 10px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
+.hit:hover,.hit.sel{background:#16212e}
+.hit code{color:var(--dim);font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.os{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.os h3{margin:0 0 8px;font-size:15px}
+.kv{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--dim);margin-bottom:10px}
+.kv b{color:var(--fg);font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:3px;flex-wrap:wrap;margin:8px 0}
+.chip{width:26px;height:18px;border-radius:3px;background:var(--no);position:relative}
+.chip.on{background:var(--ok)}
+.chip.drop{background:#5c3a12}
+.chip:hover::after{content:attr(data-t);position:absolute;bottom:22px;left:0;background:#000;border:1px solid var(--line);padding:2px 6px;border-radius:4px;white-space:nowrap;font-size:11px;z-index:9}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#1b2a1b;color:var(--ok)}
+.badge.gone{background:#2c2113;color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.gone-row{color:var(--warn)}
+footer{color:var(--dim);font-size:12px;border-top:1px solid var(--line);padding:18px 24px;margin-top:20px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--dim);margin-top:6px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+details summary{cursor:pointer;color:var(--accent);font-size:13px}
+.muted{color:var(--dim)}
+</style></head><body>
+<header><div class="wrap">
+<h1>nv<span>scope</span></h1>
+<div class="sub">Which NVIDIA driver releases support which GPU - built by reading the driver packages themselves (Linux <span class="mono">supported-gpus.json</span>, Windows <span class="mono">.inf</span> device lists).</div>
+<div class="stats" id="stats"></div>
+</div></header>
+<main class="wrap">
+<div class="panel">
+  <h2>Look up a card</h2>
+  <input id="q" type="search" placeholder="Type a GPU name or a device id, e.g. RTX 3070, GTX 1080, 2482" autocomplete="off">
+  <div class="hits" id="hits"></div>
+  <div id="detail"></div>
+</div>
+
+<div class="panel">
+  <h2>Dropped support - which release removed which card</h2>
+  <div id="timeline"></div>
+  <div class="legend"><span><i class="dot" style="background:var(--ok)"></i>release still lists the card</span><span><i class="dot" style="background:#5c3a12"></i>release where support ended</span></div>
+  <div id="drops" style="margin-top:16px"></div>
+</div>
+
+<div class="panel">
+  <h2>Indexed releases</h2>
+  <table><thead><tr><th>OS</th><th>Release</th><th>Branch</th><th>Package date</th><th class="num">Devices</th></tr></thead><tbody id="rel"></tbody></table>
+</div>
+</main>
+<footer><div class="wrap">nvscope is an independent project. It is not affiliated with, endorsed by, or sponsored by NVIDIA. Names and device ids are listed for identification only; no NVIDIA logos or branding are used. Dates come from the HTTP Last-Modified header of the official driver package. The index covers a sample of releases, not every release ever published.</div></footer>
+<script>
+const DATA = /*__NV_DATA__*/null;
+const rel = DATA.releases, cards = DATA.cards;
+const byOS = {linux: rel.map((r,i)=>[r,i]).filter(([r])=>r.os==='linux').map(([,i])=>i),
+              windows: rel.map((r,i)=>[r,i]).filter(([r])=>r.os==='windows').map(([,i])=>i)};
+document.getElementById('stats').innerHTML = [
+  ['releases indexed', rel.length],
+  ['devices known', cards.length],
+  ['linux releases', byOS.linux.length],
+  ['windows releases', byOS.windows.length],
+  ['span', rel.length? (rel[0].date.slice(0,7)+' - '+rel[rel.length-1].date.slice(0,7)) : '-']
+].map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
+
+function nameOf(c){ return c.name || c.win_name || ('device '+c.dev); }
+function relByIdx(i){ return rel[i]; }
+function span(os,c){
+  const idx = c[os]||[]; if(!idx.length) return null;
+  const all = byOS[os];
+  const first = idx[0], last = idx[idx.length-1];
+  const pos = all.indexOf(last);
+  const nextRel = (pos>=0 && pos+1<all.length)? all[pos+1] : null;
+  const set = new Set(idx);
+  const gaps = all.filter(i=>i>=first && i<=last && !set.has(i));
+  return {count: idx.length, total: all.length, first, last, nextRel, gaps};
+}
+
+const qEl=document.getElementById('q'), hitsEl=document.getElementById('hits'), detEl=document.getElementById('detail');
+let shown=[];
+function renderHits(list){
+  shown=list;
+  hitsEl.innerHTML = list.map((c,i)=>`<div class="hit" data-i="${i}"><span>${nameOf(c)}</span><code>10DE:${c.dev}</code></div>`).join('') || '<div class="muted" style="padding:8px">no match</div>';
+  hitsEl.querySelectorAll('.hit').forEach(el=>el.onclick=()=>{document.querySelectorAll('.hit').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');renderDetail(shown[+el.dataset.i]);});
+}
+function search(q){
+  q=q.trim().toLowerCase(); if(!q){ renderHits([]); detEl.innerHTML=''; return; }
+  const id = q.replace(/^0x/,'').split(':').pop();
+  const list = cards.filter(c=>{
+    const n=(nameOf(c)+' '+(c.win_name||'')).toLowerCase();
+    return n.includes(q) || c.dev.toLowerCase()===id || ('10de:'+c.dev.toLowerCase())===q;
+  }).slice(0,40);
+  renderHits(list); if(list.length) renderDetail(list[0]);
+}
+function strip(os, c, sp){
+  if(!sp) return '<div class="muted">not listed in any indexed '+os+' release</div>';
+  const set=new Set(c[os]||[]);
+  return '<div class="strip">'+byOS[os].map(i=>{
+    const on=set.has(i); const isDrop = on && i===sp.last && sp.nextRel!==null;
+    return `<div class="chip ${on?'on':''} ${isDrop?'drop':''}" data-t="${rel[i].version}${on?(isDrop?' - support ends after this':' - supported'):''}"></div>`;
+  }).join('')+'</div>';
+}
+function renderDetail(c){
+  const L=span('linux',c), W=span('windows',c);
+  const block=(os,sp)=>{
+    if(!sp) return `<div class="os"><h3>${os}</h3><div class="muted">Not present in any indexed ${os} release.</div></div>`;
+    const state = sp.nextRel===null? '<span class="badge">supported in newest indexed release</span>' : `<span class="badge gone">dropped at ${rel[sp.nextRel].version} (${rel[sp.nextRel].date})</span>`;
+    return `<div class="os"><h3>${os}</h3>
+      <div class="kv"><span>releases <b>${sp.count}/${sp.total}</b></span>
+      <span>first <b>${rel[sp.first].version}</b> (${rel[sp.first].date})</span>
+      <span>last <b>${rel[sp.last].version}</b> (${rel[sp.last].date})</span>
+      <span>${state}</span></div>
+      ${strip(os,c,sp)}
+      ${sp.gaps.length?`<details><summary>${sp.gaps.length} gap(s) inside that range</summary><div class="muted mono" style="font-size:12px;margin-top:6px">${sp.gaps.map(i=>rel[i].version).join(', ')}</div></details>`:''}
+    </div>`;
+  };
+  detEl.innerHTML = `<div style="margin-top:18px"><div style="font-size:19px;font-weight:600">${nameOf(c)}</div>
+    <div class="muted mono" style="font-size:12px">PCI device id 10DE:${c.dev}${c.win_name && c.name && c.win_name!==c.name?' - windows name: '+c.win_name:''}</div>
+    ${block('linux',L)}${block('windows',W)}</div>`;
+}
+qEl.addEventListener('input',e=>search(e.target.value));
+
+// timeline: per OS, branch rows showing when support shrank
+function timeline(){
+  const parts=[];
+  for(const os of ['linux','windows']){
+    const all=byOS[os]; if(!all.length) continue;
+    const branches=[...new Set(all.map(i=>rel[i].branch))];
+    const W=1000, H=branches.length*26+30, pad=70;
+    let svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="margin-top:6px">`;
+    branches.forEach((b,row)=>{
+      const idxs=all.filter(i=>rel[i].branch===b);
+      const x0=pad+(idxs[0]/rel.length)*0, y=row*26+14;
+      const px=i=>pad+((all.indexOf(i))/(all.length-1||1))*(W-pad-20);
+      const cnt=i=>cards.filter(c=>(c[os]||[]).includes(i)).length;
+      const xa=px(idxs[0]), xb=px(idxs[idxs.length-1]);
+      svg+=`<line x1="${xa}" y1="${y}" x2="${xb}" y2="${y}" stroke="#2b3a4d" stroke-width="10" stroke-linecap="round"/>`;
+      idxs.forEach(i=>{ const x=px(i); const n=cnt(i);
+        svg+=`<circle cx="${x}" cy="${y}" r="4" fill="#3ddc97"><title>${os} ${rel[i].version} (${rel[i].date}) - ${n} devices</title></circle>`;});
+      svg+=`<text x="0" y="${y+4}" fill="#7d8fa6" font-size="11" font-family="ui-monospace,monospace">${b}</text>`;
+    });
+    svg+=`<text x="${pad}" y="${H-6}" fill="#7d8fa6" font-size="10">${os} branches</text></svg>`;
+    parts.push(`<div style="margin-bottom:14px"><div class="muted" style="font-size:12px;margin-bottom:2px">${os} - releases left to right, point size = device count</div>${svg}</div>`);
+  }
+  document.getElementById('timeline').innerHTML=parts.join('');
+}
+timeline();
+
+// dropped list grouped by release
+function drops(){
+  const rows=[];
+  for(const os of ['linux','windows']){
+    const all=byOS[os];
+    const byRel={};
+    for(const c of cards){
+      const sp=span(os,c); if(!sp||sp.nextRel===null) continue;
+      (byRel[sp.nextRel]=byRel[sp.nextRel]||[]).push(c);
+    }
+    for(const i of Object.keys(byRel).sort((a,b)=>a-b)){
+      const list=byRel[i];
+      rows.push(`<tr><td>${os}</td><td class="mono">${rel[i].version}</td><td>${rel[i].date}</td><td class="num">${list.length}</td>
+      <td><details><summary>show</summary><div class="muted" style="font-size:12px">${list.slice(0,60).map(nameOf).join(', ')}${list.length>60?' ...':''}</div></details></td></tr>`);
+    }
+  }
+  document.getElementById('drops').innerHTML = rows.length?
+    `<table><thead><tr><th>OS</th><th>Dropped at</th><th>Date</th><th class="num">Cards</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+    : '<div class="muted">No card lost support between the indexed releases.</div>';
+}
+drops();
+
+document.getElementById('rel').innerHTML = rel.map(r=>`<tr><td>${r.os}</td><td class="mono">${r.version}</td><td>${r.branch}</td><td>${r.date||'-'}</td><td class="num">${r.chips}</td></tr>`).join('');
+</script></body></html>

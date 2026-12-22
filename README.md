@@ -1,0 +1,82 @@
+# nvscope — NVIDIA driver support index, Windows + Linux
+
+**nvscope is an independent project. It is not affiliated with, endorsed by, or sponsored by NVIDIA.** The `nv` prefix describes the subject (NVIDIA drivers); no NVIDIA logos or brand assets are used.
+
+nvscope is **not a driver**. It does not replace, patch or install anything. It is a data tool: it reads the official NVIDIA driver packages themselves and answers one question well — *which driver releases support which GPU, and when did a card lose support?*
+
+## What it does
+
+- **Builds a support index from real driver packages**, not from a hand-written list.
+  - Linux: downloads `NVIDIA-Linux-x86_64-<ver>.run`, extracts it, reads `supported-gpus/supported-gpus.json`.
+  - Windows: downloads `<ver>-desktop-win10-win11-64bit-international-dch-whql.exe`, unpacks the 7-Zip archive, reads the `Display.Driver/*.inf` device lists (`PCI\VEN_10DE&DEV_xxxx`).
+- **Answers per card**: which releases list it, the first and last release that does, the release where support ended, and any gaps in between.
+- **Compares two releases**: what was added, what was removed.
+- **Reads the installed driver on the machine** (Linux `/proc/driver/nvidia/version`, or NVML) and tells you where it sits in the index.
+- **Optional NVML view** (`nvscope vram`): per-process VRAM use and current throttle reasons. If NVML or a GPU is not present, the command says so and shows nothing — it never invents numbers.
+- Ships a **local web UI** (`nvscope ui`) and can export a **static site** (`nvscope export --html docs/index.html`).
+
+## Indexed releases
+
+20 packages, 2021-07 → 2026-11. Dates are the HTTP `Last-Modified` of the official package, not release-notes dates.
+
+| OS | Releases |
+| --- | --- |
+| Linux | 460.91.03, 470.74, 495.46, 510.47.03, 535.54.03, 545.29.06, 550.54.14, 555.58.02, 565.57.01, 570.86.16, 580.65.06, 580.196.11, 590.48.01, 620.85.02 |
+| Windows | 472.12, 526.47, 536.23, 551.23, 580.88 |
+
+This is a sample, not every release ever published.
+
+## Install / build
+
+Prebuilt binaries are attached to the release: `nvscope` (Linux x86_64) and `nvscope.exe` (Windows x86_64), both built from the same source.
+
+From source:
+
+```
+cargo build --release
+cargo run --release -- card 3070
+```
+
+Windows cross-build from Linux (what this repo's release was built with):
+
+```
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+## Usage
+
+```
+nvscope releases                      # indexed driver releases
+nvscope card "RTX 3070"               # support across releases, per OS
+nvscope card 10DE:2482                # by PCI device id
+nvscope dropped linux                 # cards that lost support, grouped by release
+nvscope compare 580.65.06 590.48.01   # what changed between two releases
+nvscope next                          # what the newest indexed release dropped
+nvscope local                         # installed driver on this machine
+nvscope vram                          # per-process VRAM + throttle reasons (NVML)
+nvscope ui --port 8777                # local web UI
+nvscope export --html docs/index.html # static site
+```
+
+## How the data is read (and the two rules that matter)
+
+1. **Linux `supported-gpus.json` lists more than the release supports.** Each chip may carry a `legacybranch` field (for example `"580.xx"`), which means the device is only driven by that older branch. nvscope counts a chip as supported by a release only when `legacybranch` is absent. Without this rule, a GTX 1080 would look "supported" by 620.x, which is false.
+2. **Release ordering is by driver version, not by package date.** Long-lived branches (580.196.11 was rebuilt in 2026-11) would otherwise sort after newer branches and make the timeline read backwards.
+
+## Verified against independent sources
+
+See `VERIFICATION.md` for the checks and their exact outcomes, including one where nvscope's number and the vendor's own release note disagree on scope.
+
+## Limits — read these
+
+- **Coverage is a sample.** 14 Linux and 5 Windows packages. A card's "last supported release" is the last release *in this index*, not a promise about every release NVIDIA published.
+- **Windows support is inferred from `.inf` device lists.** That is the set of device IDs the package installs a driver for; it does not model runtime restrictions, vendor/OEM lockdown, or `SUBSYS`-specific entries.
+- **Linux support is inferred from `supported-gpus.json`** plus the `legacybranch` rule above.
+- **No GPU here.** The NVML code path (`vram`) is written against the documented NVML ABI but was not executed against real hardware in this build; on a machine without NVML it reports unavailable, which is all that could be tested here.
+- **Not a driver, not a compatibility promise.** "Supported" means the package lists the device. It says nothing about performance, features, or whether you should upgrade.
+- Package downloads are large (Linux ~250-400 MB, Windows ~650-900 MB each).
+
+## License
+
+MIT. See `LICENSE`.
