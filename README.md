@@ -4,6 +4,10 @@
 
 nvscope is **not a driver**. It does not replace, patch or install anything. It is a data tool: it reads the official NVIDIA driver packages themselves and answers one question well — *which driver releases support which GPU, and when did a card lose support?*
 
+![nvscope CLI showing a GTX 1080 losing support at 590.48.01](assets/nvscope-cli.png)
+
+*Real output of the Linux build: `nvscope card "GTX 1080"`, `nvscope dropped linux`, `nvscope compare 580.65.06 590.48.01 linux`.*
+
 ## What it does
 
 - **Builds a support index from real driver packages**, not from a hand-written list.
@@ -14,6 +18,10 @@ nvscope is **not a driver**. It does not replace, patch or install anything. It 
 - **Reads the installed driver on the machine** (Linux `/proc/driver/nvidia/version`, or NVML) and tells you where it sits in the index.
 - **Optional NVML view** (`nvscope vram`): per-process VRAM use and current throttle reasons. If NVML or a GPU is not present, the command says so and shows nothing — it never invents numbers.
 - Ships a **local web UI** (`nvscope ui`) and can export a **static site** (`nvscope export --html docs/index.html`).
+
+![nvscope web page](assets/nvscope-site.png)
+
+*The published page: card lookup, the branch timeline, and the releases that dropped cards.*
 
 ## Indexed releases
 
