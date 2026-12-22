@@ -24,6 +24,10 @@ nvscope is **not a driver**. It does not replace, patch or install anything. It 
 
 *The published page (the atlas): card lookup with per-OS support strips, the branch timeline, and the full device-by-release matrix.*
 
+![nvscope support per release](assets/nvscope-chart.png)
+
+*How many of the 1,187 indexed GPUs each release still lists, read from `nvscope.json` - the 590.48.01 drop is the support loss the tool exists to find.*
+
 ## Indexed releases
 
 20 packages, 2021-07 → 2026-11. Dates are the HTTP `Last-Modified` of the official package, not release-notes dates.
