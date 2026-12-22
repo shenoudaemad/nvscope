@@ -410,6 +410,15 @@ fn print_card(db: &Db, dev: &str, c: &Card) {
 }
 
 fn main() {
+    // `nvscope releases | head` closes stdout early; that is not a crash worth a
+    // backtrace, so exit quietly on a broken pipe and keep every other panic.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if format!("{}", info).contains("Broken pipe") {
+            std::process::exit(0);
+        }
+        default_hook(info);
+    }));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dbp = std::env::var("NVSCOPE_DB").unwrap_or_else(|_| "nvscope.json".to_string());
     let cmd = args.get(0).map(|s| s.as_str()).unwrap_or("help");
